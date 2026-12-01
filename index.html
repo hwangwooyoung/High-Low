@@ -42,6 +42,7 @@ button{font:inherit;cursor:pointer}
 #prev{color:var(--mute);font-size:14px;min-height:20px}
 #act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;min-height:42px}
 #act button{background:linear-gradient(#ffe066,#fcc419);border:0;color:#3b2f00;font-weight:800;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+#cd{padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.12);color:var(--text);font:700 18px inherit;width:150px;text-align:center;letter-spacing:4px}
 #bn{text-align:center;font-size:18px;font-weight:800;color:var(--acc);min-height:28px;margin-top:10px}
 #log{margin-top:8px;max-height:160px;overflow:auto;font-size:13px;color:var(--mute);line-height:1.7}
 #log div:first-child{color:var(--text)}
@@ -65,13 +66,13 @@ details{margin-top:12px;font-size:13px;color:var(--mute)}
 </div>
 <div id="log"></div>
 <details><summary>규칙</summary>
-<p>※ PvP·믹스 모드는 한 PC에서 번갈아 플레이하며, 차례마다 ‘확인’ 버튼으로 화면을 넘깁니다. ① 모두 1칩을 내고 히든 카드 1장을 받습니다. ② 오픈 카드 2장 공개 → 베팅 → 오픈 카드 2장 추가 공개 → 베팅. ③ 남은 사람은 하이(20) 또는 로우(1)를 고르고 90초 안에 수식을 제출합니다. ④ +, −, ÷는 자유롭게 쓰고, ×는 카드를 사용해야 합니다. 각 카드는 한 번씩, 모든 카드를 쓸 필요는 없습니다(카드 장수는 방송 기록으로 추정). ⑤ 오차가 가장 작은 사람이 승리하며, 하이·로우 승자가 팟을 반씩 나눕니다. 동점이면 하이는 가장 큰 숫자 카드, 로우는 가장 작은 숫자 카드를 가진 쪽이 이깁니다.</p></details>
+<p>※ 온라인: 방장이 ‘방 만들기’로 4자리 코드를 받아 알려주면, 다른 PC에서 같은 링크를 열어 ‘코드로 참가’합니다(공유받은 사용자만 가능). ※ PvP·믹스 모드는 한 PC에서 번갈아 플레이하며, 차례마다 ‘확인’ 버튼으로 화면을 넘깁니다. ① 모두 1칩을 내고 히든 카드 1장을 받습니다. ② 오픈 카드 2장 공개 → 베팅 → 오픈 카드 2장 추가 공개 → 베팅. ③ 남은 사람은 하이(20) 또는 로우(1)를 고르고 90초 안에 수식을 제출합니다. ④ +, −, ÷는 자유롭게 쓰고, ×는 카드를 사용해야 합니다. 각 카드는 한 번씩, 모든 카드를 쓸 필요는 없습니다(카드 장수는 방송 기록으로 추정). ⑤ 오차가 가장 작은 사람이 승리하며, 하이·로우 승자가 팟을 반씩 나눕니다. 동점이면 하이는 가장 큰 숫자 카드, 로우는 가장 작은 숫자 카드를 가진 쪽이 이깁니다.</p></details>
 </main>
 <script>
 const $=s=>document.querySelector(s),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const lab=c=>c.k==='n'?c.v:c.k==='r'?'√':'×';
 const TG={hi:20,lo:1};
-let P,pot,round,items,building,submitFn,used,H=1,V=0;const ME=()=>P[V]||{hand:[]};
+let P,pot,round,items,building,submitFn,used,H=1,V=0,NET={},ONL=false,pend={},kc=0;const ME=()=>P[V]||{hand:[]};
 function deck(){const d=[];for(let s=0;s<4;s++){for(let v=0;v<=10;v++)d.push({k:'n',v,s});d.push({k:'m',s})}
 for(let i=d.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}return d}
 function evalExpr(it){
@@ -109,7 +110,8 @@ function solve(cards){
  };
  rec(true);return B;
 }
-function log(m){const d=document.createElement('div');d.textContent=m;$('#log').prepend(d);beep(420)}
+function loc(m){const d=document.createElement('div');d.textContent=m;$('#log').prepend(d);beep(420)}
+function log(m){loc(m);if(NET.host&&NET.room)NET.room.emit('g',{t:'log',m}).catch(()=>{})}
 const cx=(c,h)=>`${h?'bk':'s'+c.s} ${c.k!=='n'&&!h?'op':''} ${c.seen?'':'new'}`;
 const cardH=(c,hide)=>`<span class="c ${cx(c,hide)}">${hide?'?':lab(c)}</span>`;
 function render(){
@@ -120,11 +122,14 @@ function render(){
  $('#hand').innerHTML=ME().hand.map((c,i)=>`<button class="c ${cx(c,0)}" data-i="${i}" ${building&&!used.has(i)?'':'disabled'}>${lab(c)}</button>`).join('');
  document.querySelectorAll('#hand button').forEach(b=>b.onclick=()=>addCard(+b.dataset.i));
  P.forEach(p=>p.hand.forEach(c=>c.seen=1));
+ if(NET.host)queuePush();
 }
 let snd=true,AC;
 const beep=(f=520,d=.07)=>{if(!snd)return;try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;g.gain.value=.04;o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}};
 $('#snd').onclick=()=>{snd=!snd;$('#snd').textContent=snd?'🔊':'🔇'};
-const banner=(t,f)=>{$('#bn').textContent=t;beep(f,.25)};
+const banner=(t,f)=>{$('#bn').textContent=t;beep(f,.25);if(NET.host)queuePush()};
+function ask(o){return new Promise(r=>{const a=$('#act');a.innerHTML=o.map(([k,t])=>`<button data-k="${k}">${t}</button>`).join('');
+ a.querySelectorAll('button').forEach(b=>b.onclick=()=>{a.innerHTML='';r(b.dataset.k)})})}
 // ---- 수식 입력
 function draw(){
  $('#expr').textContent=str(items)||'카드를 눌러 수식을 만드세요';
@@ -134,7 +139,7 @@ function draw(){
 }
 function addCard(i){if(!building||used.has(i))return;used.add(i);items.push(ME().hand[i]);draw()}
 function addOp(o){if(building){items.push(o);draw()}}
-function undo(){const x=items.pop();if(x&&typeof x!=='string')used.delete(ME().hand.indexOf(x));draw()}
+function undo(){const x=items.pop();if(x&&typeof x!=='string')used.delete(ME().hand.findIndex(c=>c.k===x.k&&c.v===x.v&&c.s===x.s));draw()}
 function clr(){items=[];used=new Set();draw()}
 $('#ops').innerHTML=['+','−','÷'].map(o=>`<button data-o="${o}">${o}</button>`).join('');
 document.querySelectorAll('#ops button').forEach(b=>b.onclick=()=>addOp(b.dataset.o));
@@ -145,10 +150,12 @@ document.addEventListener('keydown',e=>{if(!building)return;const k=e.key;
  else if(k==='*'){const kk='m',i=ME().hand.findIndex((c,j)=>c.k===kk&&!used.has(j));if(i>=0)addCard(i)}
  else if(/^[1-9]$/.test(k)&&ME().hand[k-1])addCard(k-1)});
 async function handoff(p){
+ if(p.remote)return;
  if(H>1){V=-1;render();$('#bn').textContent=`${p.n} 차례 — 다른 플레이어는 화면을 보지 마세요`;await ask([['go',`${p.n} 확인`]]);$('#bn').textContent=''}
  V=P.indexOf(p);render();
 }
 async function humanPick(p){
+ if(p.remote)return parseRemote(p,await rask(p,'pick',null,110000));
  await handoff(p);
  const side=await ask([['hi','하이 (20에 가깝게)'],['lo','로우 (1에 가깝게)']]);
  return new Promise(res=>{
@@ -171,7 +178,7 @@ async function betting(){
  const turn=async p=>{P.forEach(x=>x.turn=x===p);render();
   const owe=bet-paid.get(p),can=!raised&&p.chips>owe+1;let a;
   if(!p.bot){await handoff(p);const o=owe?[['fold','다이'],['call',`콜 (${Math.min(owe,p.chips)})`]]:[['call','체크']];
-   if(can){o.push(['r2','+2 레이즈']);if(p.chips>owe+5)o.push(['r5','+5 레이즈'])}a=await ask(o);if(H>1){V=-1;render()}}
+   if(can){o.push(['r2','+2 레이즈']);if(p.chips>owe+5)o.push(['r5','+5 레이즈'])}a=await askP(p,o);if(H>1){V=-1;render()}}
   else{await sleep(600);a=bot(p,owe,can)}
   if(a==='fold'){p.in=false;p.tag='다이';log(`${p.n}: 다이`)}
   else{let pay=Math.min(owe,p.chips),amt=0;
@@ -190,12 +197,14 @@ async function betting(){
 async function showdown(live){
  log('— 승부: 하이/로우를 선택하고 수식을 제출하세요 —');
  const res=[],out=[];
- for(const p of live){
+ const one=async p=>{
   let r;
   if(!p.bot)r=await humanPick(p);
   else{const q=solve(p.hand);const side=q.hi.e<q.lo.e?'hi':'lo';r={side,items:q[side].items}}
   out.push([p,r]);
- }
+ };
+ if(ONL){await Promise.all(live.map(one));out.sort((a,b)=>live.indexOf(a[0])-live.indexOf(b[0]))}
+ else for(const p of live)await one(p);
  for(const [p,r] of out){
   p.rev=true;
   if(!r){p.tag='시간 초과 (패배)';log(`${p.n}: 시간 초과`)}
@@ -225,7 +234,78 @@ async function playRound(){
  }
  await showdown(P.filter(p=>p.in));
 }
+let pq=0;
+const queuePush=()=>{if(pq)return;pq=setTimeout(()=>{pq=0;if(NET.room)NET.room.emit('g',pack()).catch(()=>{})},80)};
+const pack=()=>({t:'st',pot,round,bn:$('#bn').textContent,pl:P.map(p=>({n:p.n,chips:p.chips,in:p.in,alive:p.alive,d:p.d||0,tag:p.tag||'',turn:!!p.turn,rev:!!p.rev,bot:p.bot,h:p.hand.map((c,j)=>j===0&&!p.rev?0:[c.k,c.v,c.s])})),pv:Object.fromEntries(P.filter(p=>p.remote&&p.hand[0]).map(p=>[p.id,[p.hand[0].k,p.hand[0].v,p.hand[0].s]]))});
+function rask(p,t,opts,ms){return new Promise(res=>{const key=++kc;pend[key]={res,id:p.id};
+ NET.room.emit('g',{t,to:p.id,key,opts}).catch(()=>{});
+ setTimeout(()=>{if(pend[key]){delete pend[key];res(undefined)}},ms)})}
+async function askP(p,o){if(!p.remote)return ask(o);const v=await rask(p,'ask',o,60000);return o.some(x=>x[0]===v)?v:o[0][0]}
+function parseRemote(p,v){
+ if(!v||!['hi','lo'].includes(v.side)||!Array.isArray(v.items))return null;
+ const seen=new Set(),it=[];
+ for(const x of v.items){
+  if(typeof x==='string'){if(!['+','−','÷'].includes(x))return null;it.push(x)}
+  else{if(!Number.isInteger(x)||seen.has(x)||!p.hand[x])return null;seen.add(x);it.push(p.hand[x])}}
+ return evalExpr(it)===null?null:{side:v.side,items:it};
+}
+async function getRoom(){try{return window.claude?await window.claude.use('room'):null}catch(e){return null}}
+function askCode(){return new Promise(r=>{const a=$('#act');a.innerHTML='<input id="cd" inputmode="numeric" maxlength="4" placeholder="4자리 코드" autocomplete="off"><button id="cb">참가</button>';
+ const go=()=>{const v=$('#cd').value.trim();if(/^\d{4}$/.test(v)){a.innerHTML='';r(v)}};
+ $('#cb').onclick=go;$('#cd').onkeydown=e=>{if(e.key==='Enter')go()};$('#cd').focus()})}
+async function noNet(){$('#bn').textContent='온라인 기능을 쓸 수 없습니다. 공유받은 링크로 로그인한 상태에서 열어 주세요.';await ask([['b','돌아가기']])}
+async function hostSetup(){
+ const api=await getRoom();if(!api){await noNet();return setup()}
+ const code=String(1000+Math.random()*9000|0),seats=[];
+ let room;try{room=await api.join('hl'+code)}catch(e){await noNet();return setup()}
+ NET={api,room,host:true,seatMap:{}};ONL=true;H=1;
+ room.on('g',m=>{const d=m.data||{};
+  if(d.t==='join'&&typeof d.id==='string'){
+   if(!NET.started&&!seats.includes(d.id)&&seats.length<3)seats.push(d.id);
+   const k=NET.started?NET.seatMap[d.id]:seats.indexOf(d.id)+1;
+   if(k>0)room.emit('g',{t:'seat',to:d.id,seat:k}).catch(()=>{})}
+  else if(d.t==='ans'&&pend[d.key]&&pend[d.key].id===d.id){const r=pend[d.key].res;delete pend[d.key];r(d.v)}});
+ const show=()=>{$('#bn').textContent=`🔑 방 코드 ${code} · 참가자 ${seats.length}명 (최대 3명)`;room.emit('g',{t:'lobby'}).catch(()=>{})};
+ show();const iv=setInterval(show,1500);let a;
+ while(true){a=+await ask([['0','시작 (AI 없음)'],['1','시작 (+AI 1명)'],['2','시작 (+AI 2명)']]);const n=1+seats.length+a;if(n>=2&&n<=5)break}
+ clearInterval(iv);NET.started=true;
+ seats.forEach((id,i)=>NET.seatMap[id]=i+1);
+ P=[{n:'플레이어 1 (방장)',bot:0},...seats.map((id,i)=>({n:`플레이어 ${i+2}`,bot:0,remote:1,id})),...Array(a).fill(0).map((_,i)=>({n:`AI-${i+1}`,bot:1}))].map(p=>({...p,chips:20,alive:true,hand:[],in:true,d:0}));
+ seats.forEach((id,i)=>room.emit('g',{t:'seat',to:id,seat:i+1}).catch(()=>{}));
+ $('#bn').textContent='';
+}
+async function joinSetup(){
+ const api=await getRoom();if(!api){await noNet();return false}
+ const code=await askCode(),id=Math.random().toString(36).slice(2,9);
+ let room;try{room=await api.join('hl'+code)}catch(e){await noNet();return false}
+ NET={api,room};ONL=true;H=1;V=-1;
+ const SEEN=new Set();let lastRound=-1;
+ $('#bn').textContent=`방 ${code}에 연결 중…`;
+ room.on('g',m=>{const d=m.data||{};
+  if(d.t==='seat'&&d.to===id){V=d.seat;if(!P)$('#bn').textContent=`참가 완료 (플레이어 ${V+1}) — 방장이 시작하길 기다리는 중`}
+  else if(d.t==='st'&&V>=0){
+   if(d.round!==lastRound){SEEN.clear();lastRound=d.round}
+   pot=d.pot;round=d.round;
+   P=d.pl.map((p,si)=>({...p,hand:p.h.map((c,j)=>{const pc=d.pv&&d.pv[id];
+    const o=c?{k:c[0],v:c[1],s:c[2]}:(si===V&&pc?{k:pc[0],v:pc[1],s:pc[2]}:{k:'n',v:0,s:0});
+    o.i=j;if(SEEN.has(si+'-'+j))o.seen=1;return o})}));
+   P[V].n+=' (나)';$('#bn').textContent=d.bn||'';render();
+   P.forEach((p,si)=>p.hand.forEach((c,j)=>SEEN.add(si+'-'+j)))}
+  else if(d.t==='log')loc(d.m);
+  else if(d.t==='ask'&&d.to===id)ask(d.opts).then(v=>room.emit('g',{t:'ans',id,key:d.key,v}).catch(()=>{}));
+  else if(d.t==='pick'&&d.to===id)humanPick(P[V]).then(r=>room.emit('g',{t:'ans',id,key:d.key,v:r&&{side:r.side,items:r.items.map(x=>typeof x==='string'?x:x.i)}}).catch(()=>{}));
+  else if(d.t==='end')$('#bn').textContent='게임이 종료되었습니다. 방장이 새 방을 만들면 새 코드로 참가하세요.'});
+ const hello=()=>room.emit('g',{t:'join',id}).catch(()=>{});hello();
+ const iv=setInterval(()=>{if(!P)hello();else clearInterval(iv)},1000);
+ return true;
+}
 async function setup(){
+ if(NET.room){try{await NET.room.emit('g',{t:'end'})}catch(e){}try{NET.room.leave()}catch(e){}}
+ NET={};ONL=false;H=1;V=0;
+ $('#bn').textContent='플레이 방식을 선택하세요';
+ const w=await ask([['loc','한 PC에서 플레이'],['host','온라인: 방 만들기'],['join','온라인: 코드로 참가']]);
+ if(w==='host')return hostSetup();
+ if(w==='join'){if(await joinSetup())return new Promise(()=>{});return setup()}
  $('#bn').textContent='게임 모드를 선택하세요';
  const m=await ask([['ai','AI 대전 (나 vs AI 3명)'],['pvp','PvP (같은 PC에서 번갈아 플레이)'],['mix','믹스 (사람 + AI)']]);
  let h=1,a=3;
@@ -240,8 +320,8 @@ async function game(){
  while(true){
   await playRound();
   P.forEach(p=>p.d=p.chips-p.c0);render();
-  if(H===1){const dd=P[0].d;banner(dd>0?`이번 라운드 +${dd}칩 🎉`:dd<0?`이번 라운드 ${dd}칩`:'이번 라운드 변동 없음',dd>0?880:300)}else{const w=P.reduce((x,y)=>y.d>x.d?y:x);banner(w.d>0?`이번 라운드 최대 이득: ${w.n} +${w.d}`:'이번 라운드 변동 없음',880)}
-  if(H===1&&ME().hand.length>=5){const q=solve(ME().hand);log(`💡 내 카드의 최선 — 하이: ${q.hi.items?str(q.hi.items):'-'} (오차 ${fmt(q.hi.e)}) / 로우: ${q.lo.items?str(q.lo.items):'-'} (오차 ${fmt(q.lo.e)})`)}
+  if(H===1&&!ONL){const dd=P[0].d;banner(dd>0?`이번 라운드 +${dd}칩 🎉`:dd<0?`이번 라운드 ${dd}칩`:'이번 라운드 변동 없음',dd>0?880:300)}else{const w=P.reduce((x,y)=>y.d>x.d?y:x);banner(w.d>0?`이번 라운드 최대 이득: ${w.n} +${w.d}`:'이번 라운드 변동 없음',880)}
+  if(H===1&&ME().hand.length>=5){const q=solve(ME().hand);loc(`💡 내 카드의 최선 — 하이: ${q.hi.items?str(q.hi.items):'-'} (오차 ${fmt(q.hi.e)}) / 로우: ${q.lo.items?str(q.lo.items):'-'} (오차 ${fmt(q.lo.e)})`)}
   P.forEach(p=>{if(p.chips<=0&&p.alive){p.alive=false;log(`${p.n} 탈락`)}});render();
   const al=P.filter(p=>p.alive);
   if(!P.some(p=>!p.bot&&p.alive)){log('모든 사람 플레이어가 탈락했습니다. 게임 오버.');break}
