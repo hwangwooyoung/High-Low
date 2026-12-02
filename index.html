@@ -134,7 +134,7 @@ function ask(o){return new Promise(r=>{const a=$('#act');a.innerHTML=o.map(([k,t
 function draw(){
  $('#expr').textContent=str(items)||'카드를 눌러 수식을 만드세요';
  const v=evalExpr(items);const side=building;
- $('#prev').textContent=v===null?'(완성되지 않은 수식)':`= ${fmt(v)} · 오차 ${fmt(Math.abs(v-TG[building]))}`;
+ $('#prev').textContent=v===null?'(완성되지 않은 수식)':'(제출할 수 있는 수식입니다)';
  render();
 }
 function addCard(i){if(!building||used.has(i))return;used.add(i);items.push(ME().hand[i]);draw()}
